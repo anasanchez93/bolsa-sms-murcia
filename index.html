@@ -119,13 +119,20 @@ dialog h2{margin:0;font-size:22px}
 .avisos{margin-top:14px;background:light-dark(#fff8e6,#2a2414);border:1px solid light-dark(#f0dca0,#4a3f1f);border-radius:14px;padding:14px 16px}
 .avisos[hidden]{display:none}
 .rech{margin-top:10px}.rech summary{cursor:pointer;font-weight:700;font-size:14px;min-height:32px}.rech li{opacity:.75}
-.avisos h2{margin:0;font-size:17px}.avisos h2 span{font-size:12px;font-weight:700;background:var(--gold);color:#1d1416;border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+.avisos h2{margin:0;font-size:17px}.avisos h2 span{white-space:nowrap;font-size:12px;font-weight:700;background:var(--gold);color:#1d1416;border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
 .nota-av{margin:4px 0 8px;font-size:13px;color:var(--muted)}
 .avisos ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .avisos li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 10px;align-items:baseline;font-size:14px;padding:6px 0;border-top:1px solid light-dark(#f0e3bd,#3d341a)}
 .avisos li:first-child{border-top:0}.avisos time{color:var(--muted);font-variant-numeric:tabular-nums}.avisos strong{font-variant-numeric:tabular-nums}
 .avisos em{font-style:normal;font-size:13px;font-weight:700;color:var(--crim2)}.avisos em.ok{color:var(--ok)}
 @media(max-width:600px){.avisos li{grid-template-columns:auto minmax(0,1fr) auto}.avisos em{grid-column:2/-1}}
+.confirm{color:var(--ok);font-weight:700}
+.subvistas{display:flex;gap:8px;margin-top:12px}.subvistas[hidden]{display:none}
+.subvista{flex:1;font:inherit;font-weight:700;font-size:14px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:8px 10px;min-height:48px;cursor:pointer;line-height:1.2}
+.subvista small{display:block;font-weight:500;font-size:12px;color:var(--muted)}
+.subvista[aria-selected=true]{border-color:var(--crim2);box-shadow:inset 0 -3px 0 var(--crim2)}
+.subvista b{display:inline-block;min-width:20px;margin-left:4px;font-size:12px;background:var(--crim2);color:light-dark(#fff,#141011);border-radius:99px;padding:0 6px}
+#lista[hidden],.barra[hidden]{display:none}
 @media(max-width:600px){.mandos{grid-template-columns:1fr}.item{grid-template-columns:1fr}.estado{text-align:left;justify-self:start}.fila b{width:auto}}
 @media(prefers-reduced-motion:no-preference){.escala i{transition:width .5s ease}}
 </style>
@@ -208,6 +215,10 @@ dialog h2{margin:0;font-size:22px}
   <div class="fila" id="f-amb" role="group" aria-label="Ámbito"><b>Ámbito</b></div>
   <div class="acciones"><button type="button" class="b-prim" id="b-aplicar">Ver resultados</button><button type="button" class="b-link" id="b-limpiar">Quitar filtros</button></div>
  </div>
+ <div class="subvistas" id="subdia" role="tablist" aria-label="Origen de los datos" hidden>
+  <button type="button" role="tab" class="subvista" data-sub="oficial">Oficiales <small>SMS · SATSE</small></button>
+  <button type="button" role="tab" class="subvista" data-sub="grupo">Extraoficiales <small>grupo de Telegram</small></button>
+ </div>
  <div class="fila dias" id="dias" role="group" aria-label="Día" hidden></div>
  <section id="avisos" class="avisos" hidden aria-live="polite"></section>
  <div class="barra"><span id="cuenta"></span>
@@ -260,7 +271,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 // Puntos por bolsa: { "Enfermería": "112,5", ... } (texto tal como lo escribe la persona)
 const ptsIni = store.get("pts", null) ?? (store.get("mis", "") ? { [CATS[0][0]]: store.get("mis", "") } : {});
-let S = { cat: store.get("cat", CATS[0][0]), pts: ptsIni, noms: store.get("noms", ["nombramientos temporales"]), tipos: store.get("tipos", []), vista: store.get("vista", "posicion"), dia: "", contratos: [], avisos: [],
+let S = { cat: store.get("cat", CATS[0][0]), pts: ptsIni, noms: store.get("noms", ["nombramientos temporales"]), tipos: store.get("tipos", []), vista: store.get("vista", "posicion"), sub: store.get("sub", "oficial"), dia: "", contratos: [], avisos: [],
           areas: store.get("areas", []), ambs: store.get("ambs", []), orden: store.get("orden", "cerca"), filas: [] };
 Object.defineProperty(S, "mis", { get() { return S.pts[S.cat] ?? ""; } });
 
@@ -300,6 +311,7 @@ async function cargar() {
   S.avisos = av.filter((a) => !a.categoria || a.categoria === S.cat).map((a) => ({ ...a, dia: new Date(a.enviado_at).toLocaleDateString("sv-SE"),
    ambitoN: a.ambito ? (AMB_COD[a.ambito] || a.ambito) : "", areasN: (a.areas || []).map((n) => "Área " + ROM[n]) }));
  } catch { S.avisos = []; }
+ cruzar();
  pintarFiltros(); pintar();
 }
 
@@ -312,6 +324,20 @@ function chips(el, titulo, items, sel, multi, onTap) {
 const toggle = (arr, v) => v === "*" ? [] : arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
 
 const enNoms = (f) => !S.noms.length || S.noms.includes(f.nombramiento);
+// Un aviso del grupo es el mismo contrato que uno oficial si coincide el día (±1), el área, el ámbito y los puntos
+// (exactos si los dio con decimales; la parte entera si eran «y pico» o sin decimales)
+function cruzar() {
+ const dias = (a, b) => Math.abs(new Date(a + "T12:00:00") - new Date(b + "T12:00:00")) / 864e5;
+ for (const c of S.contratos) c.grupo = null;
+ for (const a of S.avisos) {
+  a.oficial = null;
+  if (a.aceptado === false || !a.areas?.length || !a.ambito) continue;
+  const entero = a.aproximado || Number.isInteger(+a.puntos);
+  const c = S.contratos.find((c) => !c.grupo && c.ambito === a.ambito && c.areas.some((n) => a.areas.includes(n)) && dias(c.fecha, a.dia) <= 1
+    && (entero ? Math.floor(c.puntos) === Math.floor(a.puntos) : Math.abs(c.puntos - a.puntos) < 0.002));
+  if (c) { a.oficial = c; c.grupo = a; }
+ }
+}
 function pintarFiltrosDia() {
  const tipos = [...new Set(S.contratos.map((c) => c.tipo))].sort();
  S.tipos = S.tipos.filter((t) => tipos.includes(t));
@@ -327,7 +353,7 @@ function pintarFiltrosDia() {
 }
 function pintarFiltros() {
  for (const b of document.querySelectorAll(".vista")) b.setAttribute("aria-selected", b.dataset.vista === S.vista);
- $("dias").hidden = S.vista !== "dia";
+ $("dias").hidden = S.vista !== "dia"; $("subdia").hidden = S.vista !== "dia";
  if (S.vista === "dia") return pintarFiltrosDia();
  const act = S.filas.filter((f) => f.actual);
  const noms = [...new Set(act.map((f) => f.nombramiento))].sort((a, b) => Object.keys(NOM).indexOf(a) - Object.keys(NOM).indexOf(b));
@@ -357,6 +383,7 @@ function panel(abrirlo) {
 $("b-filtros").onclick = () => panel($("panel-f").hidden);
 $("b-aplicar").onclick = () => { panel(false); $("cuenta").scrollIntoView({ behavior: "smooth", block: "start" }); };
 $("b-limpiar").onclick = () => { S.noms = []; S.tipos = []; store.set("tipos", []); S.areas = []; S.ambs = []; store.set("noms", []); store.set("areas", []); store.set("ambs", []); pintarFiltros(); pintar(); };
+for (const b of document.querySelectorAll(".subvista")) b.onclick = () => { S.sub = b.dataset.sub; store.set("sub", S.sub); pintar(); };
 for (const b of document.querySelectorAll(".vista")) b.onclick = () => { S.vista = b.dataset.vista; store.set("vista", S.vista); pintarFiltros(); pintar(); };
 const num = (area) => { const r = area.replace(/^Área\s+/i, "").trim(); const i = ROM.indexOf(r); return i > 0 ? i : null; };
 
@@ -378,9 +405,11 @@ function pintarDia() {
  const hoy = new Date().toLocaleDateString("sv-SE"), lim = new Date(); lim.setMonth(lim.getMonth() - 2);
  const limTxt = lim.toLocaleDateString("sv-SE");
  const conDatos = [...new Set(S.contratos.map((c) => c.fecha))].filter((f) => f >= limTxt && f <= hoy);
- const conAvisos = S.avisos.map((a) => a.dia).filter((f) => f >= limTxt && f <= hoy);
- const fechas = [...new Set([hoy, ...conDatos, ...conAvisos])].sort().reverse();
- if (!fechas.includes(S.dia)) S.dia = conDatos.length ? fechas.find((f) => conDatos.includes(f)) : hoy;
+ const conAvisos = S.avisos.filter((a) => !a.oficial).map((a) => a.dia).filter((f) => f >= limTxt && f <= hoy);
+ const grupo = S.sub === "grupo";
+ const base = grupo ? conAvisos : conDatos;
+ const fechas = [...new Set([hoy, ...base])].sort().reverse();
+ if (!fechas.includes(S.dia)) S.dia = base.length ? fechas.find((f) => base.includes(f)) : hoy;
  chips($("dias"), "Día", fechas.map((f) => [f, new Date(f + "T12:00:00").toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" })]), S.dia, false,
   (v) => { S.dia = v; pintar(); });
  const pasa = (c) => (!S.tipos.length || S.tipos.includes(c.tipo)) && (!S.areas.length || c.areasN.some((a) => S.areas.includes(a))) && (!S.ambs.length || S.ambs.includes(c.ambitoN));
@@ -391,9 +420,14 @@ function pintarDia() {
  const ord = { cerca: (a, b) => (a.dif == null ? b.puntos - a.puntos : b.dif - a.dif), area: (a, b) => a.areas[0] - b.areas[0] || a.ambito.localeCompare(b.ambito), fecha: (a, b) => b.puntos - a.puntos };
  filas.sort(ord[S.orden]);
  $("cuenta").textContent = `${filas.length} ${filas.length === 1 ? "contrato" : "contratos"}`;
- const avs = S.avisos.filter((a) => a.dia === S.dia && (!S.tipos.length || !a.tipo || S.tipos.includes(a.tipo))
+ const avs = S.avisos.filter((a) => !a.oficial && a.dia === S.dia && (!S.tipos.length || !a.tipo || S.tipos.includes(a.tipo))
    && (!S.areas.length || !a.areasN.length || a.areasN.some((x) => S.areas.includes(x))) && (!S.ambs.length || !a.ambitoN || S.ambs.includes(a.ambitoN)));
- $("avisos").hidden = !avs.length;
+ for (const b of document.querySelectorAll(".subvista")) {
+   b.setAttribute("aria-selected", b.dataset.sub === S.sub);
+   const n = b.dataset.sub === "grupo" ? avs.filter((a) => a.aceptado !== false).length : filas.length;
+   b.querySelector("b")?.remove(); if (n) b.insertAdjacentHTML("beforeend", `<b>${n}</b>`);
+ }
+ $("avisos").hidden = !grupo; $("lista").hidden = grupo; document.querySelector(".barra").hidden = grupo;
  const filaAviso = (a) => {
    const hora = a.hora_llamada || new Date(a.enviado_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
    const dif = mis == null ? null : mis - a.puntos;
@@ -402,9 +436,9 @@ function pintarDia() {
    const pts = (a.aproximado ? "≈" : "") + Number(a.puntos).toLocaleString("es-ES", { maximumFractionDigits: 3 });
    return `<li><time>${esc(hora)}</time><span>${esc(donde)}</span><strong>${pts}</strong>${a.aceptado === false ? "" : dif == null ? "" : dif >= 0 ? '<em class="ok">te tocaría</em>' : `<em>faltan ${fmt(-dif, 2)}</em>`}</li>`; };
  const acept = avs.filter((a) => a.aceptado !== false), rech = avs.filter((a) => a.aceptado === false);
- $("avisos").innerHTML = avs.length ? `<h2>Avisos del grupo de Telegram <span>sin confirmar</span></h2><p class="nota-av">Llamadas que la gente cuenta en el grupo. Puede tener errores y «≈» indica que la persona dio los puntos aproximados («y pico»); el dato oficial es el del PDF.</p>
+ $("avisos").innerHTML = avs.length ? `<h2>Llamadas contadas en el grupo <span>sin confirmar</span></h2><p class="nota-av">Llamadas que la gente cuenta en el grupo y que todavía no salen en el PDF oficial; cuando salen, pasan solas a «Oficiales». Puede tener errores y «≈» indica que la persona dio los puntos aproximados («y pico»); el dato oficial es el del PDF.</p>
    ${acept.length ? `<ul>${acept.map(filaAviso).join("")}</ul>` : '<p class="nota-av">Ninguna llamada aceptada este día.</p>'}
-   ${rech.length ? `<details class="rech"><summary>Rechazados (${rech.length})</summary><p class="nota-av">Llamadas que la persona rechazó: el contrato pasó a la siguiente de la lista.</p><ul>${rech.map(filaAviso).join("")}</ul></details>` : ""}` : "";
+   ${rech.length ? `<details class="rech"><summary>Rechazados (${rech.length})</summary><p class="nota-av">Llamadas que la persona rechazó: el contrato pasó a la siguiente de la lista.</p><ul>${rech.map(filaAviso).join("")}</ul></details>` : ""}` : `<p class="nota-av">${S.dia === hoy ? "Hoy todavía nadie ha contado ninguna llamada en el grupo." : "Nadie contó llamadas en el grupo ese día"}${S.areas.length || S.ambs.length ? " con estos filtros" : ""}.</p>`;
  $("lista").innerHTML = filas.length ? filas.map((c) => {
   const titulo = c.areas.length > 1 ? `Áreas ${c.areas.map((n) => ROM[n]).join(", ")}` : `Área ${ROM[c.areas[0]]} · ${AREAS[c.areas[0]] || ""}`;
   const est = c.dif == null ? `<span class="estado neutro">${fmt(c.puntos)} pts</span>`
@@ -412,12 +446,18 @@ function pintarDia() {
   const periodo = c.fecha_fin ? `Del ${fecha(c.fecha_inicio)} al ${fecha(c.fecha_fin)}` : `Desde el ${fecha(c.fecha_inicio)}`;
   return `<li class="item"><div><h3>${titulo}</h3><div class="sub"><strong>${esc(TIPOS[c.tipo] || c.tipo)}</strong> · ${esc(c.ambitoN)}${c.discapacidad ? " · turno discapacidad" : ""}${c.observaciones ? " · " + esc(c.observaciones) : ""}</div></div>${est}
    ${sparkline(series[clave(c)] || [], mis)}
-   <div class="datos"><span>Asignado con <strong>${fmt(c.puntos)}</strong> pts</span><span>${periodo}</span></div></li>`;
+   <div class="datos"><span>Asignado con <strong>${fmt(c.puntos)}</strong> pts</span><span>${periodo}</span>${c.grupo ? `<span class="confirm">✓ También contado en el grupo${c.grupo.hora_llamada ? ` (llamada a las ${esc(c.grupo.hora_llamada)})` : ""}</span>` : ""}</div></li>`;
  }).join("") : `<li class="vacio">${S.dia === hoy && !conDatos.includes(hoy) ? "El PDF oficial de hoy todavía no está publicado; suele salir a mediodía." : S.contratos.length ? "No hay contratos ese día con estos filtros." : "No hay contratos de esta bolsa en los últimos 2 meses."}</li>`;
  const catTxt = CATS.find((c) => c[0] === S.cat)?.[1] || S.cat;
- if (!conDatos.includes(S.dia)) { $("resumen").innerHTML = `<p>${S.dia === hoy ? "El PDF oficial de hoy aún no está publicado." : "Sin contratos oficiales ese día."}${avs.length ? ` Hay <strong>${avs.filter((a) => a.aceptado !== false).length}</strong> ${avs.filter((a) => a.aceptado !== false).length === 1 ? "llamada aceptada" : "llamadas aceptadas"} en el grupo de Telegram, sin confirmar.` : " Elige otro día de los últimos 2 meses."}</p>`; $("estado").textContent = ""; return; }
+ if (grupo) {
+  const tocaG = acept.filter((a) => mis != null && mis >= a.puntos).length;
+  $("resumen").innerHTML = `<span class="big">${acept.length}</span><p>${acept.length === 1 ? "llamada aceptada" : "llamadas aceptadas"} que la gente contó en el grupo de Telegram el ${fecha(S.dia)}${rech.length ? ` (y ${rech.length} ${rech.length === 1 ? "rechazada" : "rechazadas"})` : ""}.${mis != null && acept.length ? ` Con <strong>${fmt(mis)}</strong> puntos te habría tocado ${tocaG === 0 ? "ninguna" : tocaG === 1 ? "una" : tocaG}.` : ""} Son datos extraoficiales.</p>`;
+  $("estado").textContent = "Extraoficiales: mensajes del grupo de Telegram de llamamientos de Enfermería, sin datos personales.";
+  return;
+ }
+ if (!conDatos.includes(S.dia)) { $("resumen").innerHTML = `<p>${S.dia === hoy ? "El PDF oficial de hoy aún no está publicado." : "Sin contratos oficiales ese día."}${acept.length ? ` En la pestaña <strong>Extraoficiales</strong> hay ${acept.length} ${acept.length === 1 ? "llamada contada" : "llamadas contadas"} en el grupo.` : " Elige otro día de los últimos 2 meses."}</p>`; $("estado").textContent = ""; return; }
  const toca = filas.filter((c) => c.dif != null && c.dif >= 0).length;
- $("resumen").innerHTML = `<span class="big">${filas.length}</span><p>${filas.length === 1 ? "contrato asignado" : "contratos asignados"} de ${esc(catTxt)} el ${fecha(S.dia)}, con la menor puntuación de cada uno.${mis != null ? ` Con <strong>${fmt(mis)}</strong> puntos te habría tocado ${toca === 1 ? "uno" : toca}.` : " Escribe tus puntos arriba para compararlos."} La línea verde de cada gráfica es tu nota.</p>`;
+ $("resumen").innerHTML = `<span class="big">${filas.length}</span><p>${filas.length === 1 ? "contrato asignado" : "contratos asignados"} de ${esc(catTxt)} el ${fecha(S.dia)}, con la menor puntuación de cada uno.${mis != null ? ` Con <strong>${fmt(mis)}</strong> puntos te habría tocado ${toca === 0 ? "ninguno" : toca === 1 ? "uno" : toca}.` : " Escribe tus puntos arriba para compararlos."} La línea verde de cada gráfica es tu nota.</p>`;
  $("estado").textContent = `Contratos diarios: PDF publicados por SATSE Región de Murcia (último, ${fecha(conDatos.sort().at(-1))}).`;
 }
 
