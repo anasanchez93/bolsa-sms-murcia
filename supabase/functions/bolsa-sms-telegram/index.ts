@@ -90,10 +90,11 @@ Deno.serve(async (req) => {
   const texto: string = msg?.text ?? msg?.caption ?? "";
   if (!msg || !texto || msg.chat?.type === "private") return new Response("ok");
   const p = parse(texto);
-  if (p) {
+  // Los no reconocidos con números se guardan solo como texto (sin autor, 14 días, no públicos) para afinar el lector
+  if (p || (/\d/.test(texto) && texto.length < 600)) {
     await sb.rpc("bolsa_sms_guardar_aviso", { p: {
       chat_id: msg.chat.id, message_id: msg.message_id, enviado_at: new Date(msg.date * 1000).toISOString(),
-      ...p, texto: texto.replace(/@\w+/g, "@…"),
+      ...(p ?? {}), texto: texto.replace(/@\w+/g, "@…"),
     } });
   }
   return new Response("ok");
