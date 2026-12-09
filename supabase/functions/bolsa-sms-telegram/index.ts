@@ -22,8 +22,60 @@ const LUGARES: [RegExp, number][] = [
   [/vega alta|cieza|abaran|blanca/, 9],
 ];
 
+// Plantilla del grupo:
+//   Categoría: Enfermería. / Puntos: 49 y pico / Área: 1 / Ámbito (AP, AE, SUAP, RA): AP
+//   Duración contrato: 9 al 10 / Hora de la llamada: 12:47 / Aceptado o rechazado: aceptado
+function campo(t: string, etiqueta: string) {
+  const m = t.match(new RegExp(`(?:^|\\n)\\s*[-•*]?\\s*${etiqueta}[^:\\n]*:\\s*([^\\n]*)`));
+  return m ? m[1].trim().replace(/[.\s]+$/, "") : null;
+}
+const AMB_TXT = (v: string) => {
+  if (/\bsuap\b|urgencias? (de )?primaria/.test(v)) return "SUAP";
+  if (/salud mental|\bsm\b/.test(v)) return "SM";
+  if (/\bap\b|primaria|centro de salud/.test(v)) return "AP";
+  if (/\bae\b|hospital|especializada/.test(v)) return "AE";
+  if (/\bra\b|resto|carm/.test(v)) return "RA";
+  return null;
+};
+function categoriaDe(t: string) {
+  if (/matrona/.test(t)) return "Matronas";
+  if (/familiar y comunitaria|efyc|eir familiar|comunitaria/.test(t)) return "Enfermeros especialistas en enfermería familiar y comunitaria";
+  if (/pediatri/.test(t)) return "Enfermeros especialistas en pediatría";
+  if (/salud mental/.test(t)) return "Enfermeros especialistas en salud mental";
+  if (/del trabajo/.test(t)) return "Enfermería del trabajo";
+  if (/\btcae\b|auxiliar|celador|administrativ|\btes\b|fisio|tecnico/.test(t)) return "otra";
+  if (/enfermer/.test(t)) return "Enfermería";
+  return null;
+}
+function parsePlantilla(t: string) {
+  const vP = campo(t, "puntos?"), vA = campo(t, "area"), vAm = campo(t, "ambito");
+  if (vP == null || (vA == null && vAm == null)) return null;
+  const mP = vP.match(/(\d{1,3}(?:[.,]\d+)?)/);
+  if (!mP) return null;
+  const puntos = parseFloat(mP[1].replace(",", "."));
+  if (!(puntos > 0 && puntos < 400)) return null;
+  const aproximado = /pico|aprox|mas o menos|sobre|casi|\?|~|algo/.test(vP) || !/[.,]\d/.test(mP[1]);
+  const areas = new Set<number>();
+  if (vA) {
+    for (const m of vA.matchAll(/\b(\d{1,2}|ix|viii|vii|vi|iv|v|iii|ii|i)\b/g)) { const n = /^\d/.test(m[1]) ? +m[1] : ROM[m[1]]; if (n >= 1 && n <= 9) areas.add(n); }
+    if (!areas.size) for (const [re, n] of LUGARES) if (re.test(vA)) areas.add(n);
+  }
+  const ambito = vAm ? AMB_TXT(vAm) : null;
+  const vC = campo(t, "categoria"), vD = campo(t, "duracion"), vH = campo(t, "hora"), vR = campo(t, "aceptad");
+  const tipoTxt = (vD ?? "") + " " + (campo(t, "tipo") ?? "");
+  const mT = tipoTxt.match(/\b(stm|stc|evm|evc|rfc|rfm|ctp|vac|cld|onm)\b/);
+  const tipo = mT ? mT[1].toUpperCase() : /vacante|interin/.test(tipoTxt) ? "VAC" : /larga/.test(tipoTxt) ? "CLD" : null;
+  return {
+    puntos, aproximado, areas: areas.size ? [...areas] : null, ambito, tipo,
+    categoria: vC ? categoriaDe(vC) : null,
+    duracion: vD || null, hora_llamada: vH?.match(/\d{1,2}[:.h]\d{2}/)?.[0]?.replace(/[.h]/, ":") ?? null,
+    aceptado: vR ? (/rechaz|no acept|renunc/.test(vR) ? false : /acept|\bsi\b/.test(vR) ? true : null) : null,
+  };
+}
+
 function parse(texto: string) {
   const t = norm(texto);
+  if (/puntos?\s*:/.test(t)) { const pl = parsePlantilla(t); if (pl) return pl; }
   // Puntos: número con decimales (98,512 / 98.5) o seguido de "puntos/pts"
   const mP = t.match(/(\d{1,3}[.,]\d{1,3})\s*(?:puntos|pts|ptos|p\b)?/) ?? t.match(/(\d{1,3})\s*(?:puntos|pts|ptos)\b/);
   const puntos = mP ? parseFloat(mP[1].replace(",", ".")) : null;

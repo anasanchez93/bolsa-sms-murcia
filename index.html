@@ -118,6 +118,7 @@ dialog h2{margin:0;font-size:22px}
 .big{display:inline-block;background:var(--crim2);color:light-dark(#fff,#141011);border-radius:12px;padding:2px 12px}
 .avisos{margin-top:14px;background:light-dark(#fff8e6,#2a2414);border:1px solid light-dark(#f0dca0,#4a3f1f);border-radius:14px;padding:14px 16px}
 .avisos[hidden]{display:none}
+.rech{margin-top:10px}.rech summary{cursor:pointer;font-weight:700;font-size:14px;min-height:32px}.rech li{opacity:.75}
 .avisos h2{margin:0;font-size:17px}.avisos h2 span{font-size:12px;font-weight:700;background:var(--gold);color:#1d1416;border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
 .nota-av{margin:4px 0 8px;font-size:13px;color:var(--muted)}
 .avisos ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
@@ -393,11 +394,17 @@ function pintarDia() {
  const avs = S.avisos.filter((a) => a.dia === S.dia && (!S.tipos.length || !a.tipo || S.tipos.includes(a.tipo))
    && (!S.areas.length || !a.areasN.length || a.areasN.some((x) => S.areas.includes(x))) && (!S.ambs.length || !a.ambitoN || S.ambs.includes(a.ambitoN)));
  $("avisos").hidden = !avs.length;
- $("avisos").innerHTML = avs.length ? `<h2>Avisos del grupo de Telegram <span>sin confirmar</span></h2><p class="nota-av">Lo que la gente cuenta en el grupo a lo largo del día. Puede tener errores; el dato oficial es el del PDF.</p><ul>${avs.map((a) => {
-   const hora = new Date(a.enviado_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+ const filaAviso = (a) => {
+   const hora = a.hora_llamada || new Date(a.enviado_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
    const dif = mis == null ? null : mis - a.puntos;
-   const donde = [a.areas?.length ? (a.areas.length > 1 ? "Áreas " + a.areas.map((n) => ROM[n]).join(", ") : `Área ${ROM[a.areas[0]]} · ${AREAS[a.areas[0]] || ""}`) : "Área sin indicar", a.ambitoN || "", a.tipo ? (TIPOS[a.tipo] || a.tipo) : ""].filter(Boolean).join(" · ");
-   return `<li><time>${hora}</time><span>${esc(donde)}</span><strong>${fmt(a.puntos)}</strong>${dif == null ? "" : dif >= 0 ? '<em class="ok">te tocaría</em>' : `<em>faltan ${fmt(-dif, 2)}</em>`}</li>`; }).join("")}</ul>` : "";
+   const donde = [a.areas?.length ? (a.areas.length > 1 ? "Áreas " + a.areas.map((n) => ROM[n]).join(", ") : `Área ${ROM[a.areas[0]]} · ${AREAS[a.areas[0]] || ""}`) : "Área sin indicar",
+     a.ambitoN || "", a.tipo ? (TIPOS[a.tipo] || a.tipo) : "", a.duracion ? "contrato: " + a.duracion : ""].filter(Boolean).join(" · ");
+   const pts = (a.aproximado ? "≈" : "") + fmt(a.puntos, a.aproximado ? 0 : 3);
+   return `<li><time>${esc(hora)}</time><span>${esc(donde)}</span><strong>${pts}</strong>${a.aceptado === false ? "" : dif == null ? "" : dif >= 0 ? '<em class="ok">te tocaría</em>' : `<em>faltan ${fmt(-dif, 2)}</em>`}</li>`; };
+ const acept = avs.filter((a) => a.aceptado !== false), rech = avs.filter((a) => a.aceptado === false);
+ $("avisos").innerHTML = avs.length ? `<h2>Avisos del grupo de Telegram <span>sin confirmar</span></h2><p class="nota-av">Llamadas que la gente cuenta en el grupo. Puede tener errores y los puntos suelen ir redondeados (≈); el dato oficial es el del PDF.</p>
+   ${acept.length ? `<ul>${acept.map(filaAviso).join("")}</ul>` : '<p class="nota-av">Ninguna llamada aceptada este día.</p>'}
+   ${rech.length ? `<details class="rech"><summary>Rechazados (${rech.length})</summary><p class="nota-av">Llamadas que la persona rechazó: el contrato pasó a la siguiente de la lista.</p><ul>${rech.map(filaAviso).join("")}</ul></details>` : ""}` : "";
  $("lista").innerHTML = filas.length ? filas.map((c) => {
   const titulo = c.areas.length > 1 ? `Áreas ${c.areas.map((n) => ROM[n]).join(", ")}` : `Área ${ROM[c.areas[0]]} · ${AREAS[c.areas[0]] || ""}`;
   const est = c.dif == null ? `<span class="estado neutro">${fmt(c.puntos)} pts</span>`
@@ -408,7 +415,7 @@ function pintarDia() {
    <div class="datos"><span>Asignado con <strong>${fmt(c.puntos)}</strong> pts</span><span>${periodo}</span></div></li>`;
  }).join("") : `<li class="vacio">${S.dia === hoy && !conDatos.includes(hoy) ? "El PDF oficial de hoy todavía no está publicado; suele salir a mediodía." : S.contratos.length ? "No hay contratos ese día con estos filtros." : "No hay contratos de esta bolsa en los últimos 2 meses."}</li>`;
  const catTxt = CATS.find((c) => c[0] === S.cat)?.[1] || S.cat;
- if (!conDatos.includes(S.dia)) { $("resumen").innerHTML = `<p>${S.dia === hoy ? "El PDF oficial de hoy aún no está publicado." : "Sin contratos oficiales ese día."}${avs.length ? ` Hay <strong>${avs.length}</strong> ${avs.length === 1 ? "aviso" : "avisos"} del grupo de Telegram, sin confirmar.` : " Elige otro día de los últimos 2 meses."}</p>`; $("estado").textContent = ""; return; }
+ if (!conDatos.includes(S.dia)) { $("resumen").innerHTML = `<p>${S.dia === hoy ? "El PDF oficial de hoy aún no está publicado." : "Sin contratos oficiales ese día."}${avs.length ? ` Hay <strong>${avs.filter((a) => a.aceptado !== false).length}</strong> ${avs.filter((a) => a.aceptado !== false).length === 1 ? "llamada aceptada" : "llamadas aceptadas"} en el grupo de Telegram, sin confirmar.` : " Elige otro día de los últimos 2 meses."}</p>`; $("estado").textContent = ""; return; }
  const toca = filas.filter((c) => c.dif != null && c.dif >= 0).length;
  $("resumen").innerHTML = `<span class="big">${filas.length}</span><p>${filas.length === 1 ? "contrato asignado" : "contratos asignados"} de ${esc(catTxt)} el ${fecha(S.dia)}, con la menor puntuación de cada uno.${mis != null ? ` Con <strong>${fmt(mis)}</strong> puntos te habría tocado ${toca === 1 ? "uno" : toca}.` : " Escribe tus puntos arriba para compararlos."} La línea verde de cada gráfica es tu nota.</p>`;
  $("estado").textContent = `Contratos diarios: PDF publicados por SATSE Región de Murcia (último, ${fecha(conDatos.sort().at(-1))}).`;
