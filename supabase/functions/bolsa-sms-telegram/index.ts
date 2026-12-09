@@ -54,7 +54,7 @@ function parsePlantilla(t: string) {
   if (!mP) return null;
   const puntos = parseFloat(mP[1].replace(",", "."));
   if (!(puntos > 0 && puntos < 400)) return null;
-  const aproximado = /pico|aprox|mas o menos|sobre|casi|\?|~|algo/.test(vP) || !/[.,]\d/.test(mP[1]);
+  const aproximado = /pico|aprox|mas o menos|sobre|casi|alrededor|\?|~|algo/.test(vP);
   const areas = new Set<number>();
   if (vA) {
     for (const m of vA.matchAll(/\b(\d{1,2}|ix|viii|vii|vi|iv|v|iii|ii|i)\b/g)) { const n = /^\d/.test(m[1]) ? +m[1] : ROM[m[1]]; if (n >= 1 && n <= 9) areas.add(n); }

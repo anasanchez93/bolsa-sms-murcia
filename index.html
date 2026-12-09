@@ -399,10 +399,10 @@ function pintarDia() {
    const dif = mis == null ? null : mis - a.puntos;
    const donde = [a.areas?.length ? (a.areas.length > 1 ? "Áreas " + a.areas.map((n) => ROM[n]).join(", ") : `Área ${ROM[a.areas[0]]} · ${AREAS[a.areas[0]] || ""}`) : "Área sin indicar",
      a.ambitoN || "", a.tipo ? (TIPOS[a.tipo] || a.tipo) : "", a.duracion ? "contrato: " + a.duracion : ""].filter(Boolean).join(" · ");
-   const pts = (a.aproximado ? "≈" : "") + fmt(a.puntos, a.aproximado ? 0 : 3);
+   const pts = (a.aproximado ? "≈" : "") + Number(a.puntos).toLocaleString("es-ES", { maximumFractionDigits: 3 });
    return `<li><time>${esc(hora)}</time><span>${esc(donde)}</span><strong>${pts}</strong>${a.aceptado === false ? "" : dif == null ? "" : dif >= 0 ? '<em class="ok">te tocaría</em>' : `<em>faltan ${fmt(-dif, 2)}</em>`}</li>`; };
  const acept = avs.filter((a) => a.aceptado !== false), rech = avs.filter((a) => a.aceptado === false);
- $("avisos").innerHTML = avs.length ? `<h2>Avisos del grupo de Telegram <span>sin confirmar</span></h2><p class="nota-av">Llamadas que la gente cuenta en el grupo. Puede tener errores y los puntos suelen ir redondeados (≈); el dato oficial es el del PDF.</p>
+ $("avisos").innerHTML = avs.length ? `<h2>Avisos del grupo de Telegram <span>sin confirmar</span></h2><p class="nota-av">Llamadas que la gente cuenta en el grupo. Puede tener errores y «≈» indica que la persona dio los puntos aproximados («y pico»); el dato oficial es el del PDF.</p>
    ${acept.length ? `<ul>${acept.map(filaAviso).join("")}</ul>` : '<p class="nota-av">Ninguna llamada aceptada este día.</p>'}
    ${rech.length ? `<details class="rech"><summary>Rechazados (${rech.length})</summary><p class="nota-av">Llamadas que la persona rechazó: el contrato pasó a la siguiente de la lista.</p><ul>${rech.map(filaAviso).join("")}</ul></details>` : ""}` : "";
  $("lista").innerHTML = filas.length ? filas.map((c) => {
