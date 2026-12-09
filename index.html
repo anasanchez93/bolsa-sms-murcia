@@ -53,6 +53,7 @@ select option{color:#1d1416}
 .b-filtros span:not(:empty){background:var(--crim2);color:light-dark(#fff,#141011);border-radius:99px;font-size:13px;padding:1px 8px}
 .resumen-f{color:var(--muted);font-size:14px}
 .fila{flex-wrap:wrap;overflow:visible}.fila b{width:100% !important}
+.fila[hidden]{display:none}
 .fila{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
 .fila b{flex:none;font-size:13px;color:var(--muted);align-self:center;width:72px}
 .chip{flex:none;font:inherit;font-size:14px;font-weight:600;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:9px 14px;min-height:40px;cursor:pointer}
@@ -383,19 +384,23 @@ function cruzar() {
  }
 }
 function pintarFiltrosDia() {
+ // En Extraoficiales los filtros salen de las llamadas del grupo (el mensaje no dice el tipo de contrato)
+ const grupo = S.sub === "grupo", fuente = grupo ? S.avisos.filter((a) => !a.oficial) : S.contratos;
+ $("f-nom").hidden = grupo;
  const tipos = [...new Set(S.contratos.map((c) => c.tipo))].sort();
  S.tipos = S.tipos.filter((t) => tipos.includes(t));
  chips($("f-nom"), "Contrato", [["*", "Todos"], ...tipos.map((t) => [t, TIPOS[t] ? `${t} · ${TIPOS[t]}` : t])], S.tipos, true,
   (v) => { S.tipos = toggle(S.tipos, v); store.set("tipos", S.tipos); pintarFiltros(); pintar(); });
- const areas = [...new Set(S.contratos.flatMap((c) => c.areasN))].sort((a, b) => num(a) - num(b));
+ const areas = [...new Set([...fuente.flatMap((c) => c.areasN), ...S.areas])].sort((a, b) => num(a) - num(b));
  chips($("f-area"), "Área", [["*", "Todas"], ...areas.map((a) => [a, `${ROM[num(a)]} · ${AREAS[num(a)] || ""}`])], S.areas, true,
   (v) => { S.areas = toggle(S.areas, v); store.set("areas", S.areas); pintarFiltros(); pintar(); });
- const ambs = [...new Set(S.contratos.map((c) => c.ambitoN))].sort();
+ const ambs = [...new Set([...fuente.map((c) => c.ambitoN).filter(Boolean), ...S.ambs])].sort();
  chips($("f-amb"), "Ámbito", [["*", "Todos"], ...ambs.map((a) => [a, AMB_CORTO[a] || a])], S.ambs, true,
   (v) => { S.ambs = toggle(S.ambs, v); store.set("ambs", S.ambs); pintarFiltros(); pintar(); });
  resumenFiltros();
 }
 function pintarFiltros() {
+ $("f-nom").hidden = false;
  for (const b of document.querySelectorAll(".vista")) b.setAttribute("aria-selected", b.dataset.vista === S.vista);
  $("dias").hidden = S.vista !== "dia"; $("subdia").hidden = S.vista !== "dia";
  if (S.vista === "dia") return pintarFiltrosDia();
@@ -414,12 +419,13 @@ function pintarFiltros() {
  resumenFiltros();
 }
 const listaTxt = (arr, map, todos) => !arr.length ? todos : arr.length <= 2 ? arr.map(map).join(", ") : `${arr.length} seleccionados`;
-const nomsTxt = () => S.vista === "dia" ? listaTxt(S.tipos, (t) => t, "todos los contratos") : listaTxt(S.noms, (n) => (NOM[n] || n).toLowerCase(), "todos los contratos");
+const grupoDia = () => S.vista === "dia" && S.sub === "grupo";
+const nomsTxt = () => grupoDia() ? "" : S.vista === "dia" ? listaTxt(S.tipos, (t) => t, "todos los contratos") : listaTxt(S.noms, (n) => (NOM[n] || n).toLowerCase(), "todos los contratos");
 function resumenFiltros() {
- const n = ((S.vista === "dia" ? S.tipos : S.noms).length ? 1 : 0) + (S.areas.length ? 1 : 0) + (S.ambs.length ? 1 : 0);
+ const n = (!grupoDia() && (S.vista === "dia" ? S.tipos : S.noms).length ? 1 : 0) + (S.areas.length ? 1 : 0) + (S.ambs.length ? 1 : 0);
  $("n-filtros").textContent = n ? String(n) : "";
  $("resumen-f").textContent = [nomsTxt(), listaTxt(S.areas, (a) => num(a) ? "Área " + ROM[num(a)] : a, "todas las áreas"),
-  listaTxt(S.ambs, (a) => AMB_CORTO[a] || a, "todos los ámbitos")].join(" · ");
+  listaTxt(S.ambs, (a) => AMB_CORTO[a] || a, "todos los ámbitos")].filter(Boolean).join(" · ");
 }
 function panel(abrirlo) {
  $("panel-f").hidden = !abrirlo; $("b-filtros").setAttribute("aria-expanded", abrirlo);
@@ -427,7 +433,7 @@ function panel(abrirlo) {
 $("b-filtros").onclick = () => panel($("panel-f").hidden);
 $("b-aplicar").onclick = () => { panel(false); $("cuenta").scrollIntoView({ behavior: "smooth", block: "start" }); };
 $("b-limpiar").onclick = () => { S.noms = []; S.tipos = []; store.set("tipos", []); S.areas = []; S.ambs = []; store.set("noms", []); store.set("areas", []); store.set("ambs", []); pintarFiltros(); pintar(); };
-for (const b of document.querySelectorAll(".subvista")) b.onclick = () => { S.sub = b.dataset.sub; store.set("sub", S.sub); pintar(); };
+for (const b of document.querySelectorAll(".subvista")) b.onclick = () => { S.sub = b.dataset.sub; store.set("sub", S.sub); pintarFiltros(); pintar(); };
 for (const b of document.querySelectorAll(".vista")) b.onclick = () => { S.vista = b.dataset.vista; store.set("vista", S.vista); pintarFiltros(); pintar(); };
 const num = (area) => { const r = area.replace(/^Área\s+/i, "").trim(); const i = ROM.indexOf(r); return i > 0 ? i : null; };
 
@@ -464,8 +470,8 @@ function pintarDia() {
  const ord = { cerca: (a, b) => (a.dif == null ? b.puntos - a.puntos : b.dif - a.dif), area: (a, b) => a.areas[0] - b.areas[0] || a.ambito.localeCompare(b.ambito), fecha: (a, b) => b.puntos - a.puntos };
  filas.sort(ord[S.orden]);
  $("cuenta").textContent = `${filas.length} ${filas.length === 1 ? "contrato" : "contratos"}`;
- const avs = S.avisos.filter((a) => !a.oficial && a.dia === S.dia && (!S.tipos.length || !a.tipo || S.tipos.includes(a.tipo))
-   && (!S.areas.length || !a.areasN.length || a.areasN.some((x) => S.areas.includes(x))) && (!S.ambs.length || !a.ambitoN || S.ambs.includes(a.ambitoN)));
+ const pasaAv = (a) => (!S.areas.length || a.areasN.some((x) => S.areas.includes(x))) && (!S.ambs.length || S.ambs.includes(a.ambitoN));
+ const avsDia = S.avisos.filter((a) => !a.oficial && a.dia === S.dia), avs = avsDia.filter(pasaAv);
  for (const b of document.querySelectorAll(".subvista")) {
    b.setAttribute("aria-selected", b.dataset.sub === S.sub);
    const n = b.dataset.sub === "grupo" ? avs.filter((a) => a.aceptado !== false).length : filas.length;
@@ -491,9 +497,10 @@ function pintarDia() {
  document.querySelector(".barra").hidden = false; $("lista").hidden = false;
  $("avisos").hidden = !grupo;
  if (grupo) {
-   acept.sort({ cerca: (a, b) => (a.dif == null ? b.puntos - a.puntos : b.dif - a.dif), area: (a, b) => (a.areas?.[0] ?? 99) - (b.areas?.[0] ?? 99), fecha: (a, b) => b.enviado_at.localeCompare(a.enviado_at) }[S.orden]);
+   acept.sort({ cerca: (a, b) => (a.dif == null ? b.puntos - a.puntos : b.dif - a.dif), area: (a, b) => (a.areas?.[0] ?? 99) - (b.areas?.[0] ?? 99) || (a.ambito || "").localeCompare(b.ambito || "") || b.puntos - a.puntos, fecha: (a, b) => b.enviado_at.localeCompare(a.enviado_at) }[S.orden]);
    $("cuenta").textContent = `${acept.length} ${acept.length === 1 ? "llamada" : "llamadas"}`;
-   $("avisos").innerHTML = `<p class="nota-av"><strong>Sin confirmar.</strong> Llamadas que la gente cuenta en el grupo y que todavía no salen en el PDF oficial; cuando salen, pasan solas a «Oficiales». «≈» indica puntos aproximados («y pico»).</p>`;
+   const ocultas = avsDia.filter((a) => a.aceptado !== false).length - acept.length;
+   $("avisos").innerHTML = `<p class="nota-av"><strong>Sin confirmar.</strong>${ocultas ? ` Hay ${ocultas} ${ocultas === 1 ? "llamada más que no cumple" : "llamadas más que no cumplen"} tus filtros de área o ámbito.` : ""} Llamadas que la gente cuenta en el grupo y que todavía no salen en el PDF oficial; cuando salen, pasan solas a «Oficiales». «≈» indica puntos aproximados («y pico»).</p>`;
    $("lista").innerHTML = (acept.length ? acept.map(tarjetaAv).join("") : `<li class="vacio">${S.dia === hoy ? "Hoy todavía nadie ha contado ninguna llamada en el grupo." : "Nadie contó llamadas en el grupo ese día"}${S.areas.length || S.ambs.length ? " con estos filtros" : ""}.</li>`)
      + (rech.length ? `<li><details class="rech"><summary>Rechazados (${rech.length})</summary><p class="nota-av">Llamadas que la persona rechazó: el contrato pasó a la siguiente de la lista.</p><ul class="lista">${rech.map(tarjetaAv).join("")}</ul></details></li>` : "");
  } else
