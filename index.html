@@ -119,6 +119,7 @@ dialog h2{margin:0;font-size:22px}
 .big{display:inline-block;background:var(--crim2);color:light-dark(#fff,#141011);border-radius:12px;padding:2px 12px}
 .avisos{margin-top:14px;background:light-dark(#fff8e6,#2a2414);border:1px solid light-dark(#f0dca0,#4a3f1f);border-radius:14px;padding:14px 16px}
 .avisos[hidden]{display:none}
+.borrar-cuenta{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.peligro{color:var(--crim2);font-weight:700}
 .rech{margin-top:6px}.rech ul{list-style:none;padding:0;display:grid;gap:10px}.rech summary{cursor:pointer;font-weight:700;font-size:14px;min-height:32px}.rech li{opacity:.75}
 .avisos h2{margin:0;font-size:17px}.avisos h2 span{white-space:nowrap;font-size:12px;font-weight:700;background:var(--gold);color:#1d1416;border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
 .nota-av{margin:4px 0 8px;font-size:13px;color:var(--muted)}
@@ -188,6 +189,7 @@ dialog h2{margin:0;font-size:22px}
    <p>Has entrado como <strong id="dlg-email"></strong>. Tus puntos se guardan solos cada vez que los cambias.</p>
    <p class="msg" id="dlg-msg2" role="alert"></p>
    <div class="acciones"><button type="button" class="b-prim" id="b-salir">Salir</button><button type="button" class="b-link" id="b-borrar">Borrar mis puntos guardados</button></div>
+   <div class="acciones borrar-cuenta"><button type="button" class="b-link peligro" id="b-borrar-cuenta">Borrar mi cuenta</button></div>
   </div>
   <div id="v-nueva" hidden>
    <p>Escribe tu nueva contraseña.</p>
@@ -238,7 +240,7 @@ dialog h2{margin:0;font-size:22px}
  <details><summary>De dónde salen los datos</summary>
   <p>De la página pública de <a href="https://sms.carm.es/sms/bolsa/view/info/elegirBolsaUltimosLlamamientos.xhtml">Últimos llamamientos de la Bolsa de Trabajo del SMS</a>. Se consultan tres veces al día y se guarda un histórico para ver cómo avanza cada lista. Solo se muestra la convocatoria ordinaria.</p>
   <p>Los <strong>contratos del día</strong> salen de los PDF «Nombramientos SMS» que <a href="https://murcia.satse.es/">publica a diario SATSE Región de Murcia</a>: para cada área, ámbito y tipo de contrato, la puntuación más baja con la que se asignó ese día.</p>
-  <p class="aviso">Esta app no es oficial ni pertenece al Servicio Murciano de Salud. Tu puntuación no sale de tu móvil. Para cualquier trámite manda lo que diga la web del SMS o <a href="https://www.murciasalud.es/web/recursos-humanos-y-empleo/informacion-general">Murciasalud</a>.</p></details>
+  <p class="aviso">Esta app no es oficial ni pertenece al Servicio Murciano de Salud. Para cualquier trámite manda lo que diga la web del SMS o <a href="https://www.murciasalud.es/web/recursos-humanos-y-empleo/informacion-general">Murciasalud</a>.</p></details>
  <p id="estado" class="aviso"></p>
 </div></section>
 
@@ -664,6 +666,17 @@ if (sb) {
   if (error) return msg("dlg-msg2", errTxt(error));
   S.pts = {}; store.set("pts", {}); $("mis").value = ""; pintar(); pintarSync();
   msg("dlg-msg2", "Tus puntos se han borrado de la cuenta y de este dispositivo.", true);
+ };
+ $("b-borrar-cuenta").onclick = async () => {
+  const b = $("b-borrar-cuenta");
+  if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Se borrará tu cuenta y todos tus puntos. Pulsa otra vez para confirmar"; return; }
+  b.disabled = true;
+  const { error } = await sb.rpc("bolsa_sms_borrar_cuenta");
+  b.disabled = false; b.dataset.ok = ""; b.textContent = "Borrar mi cuenta";
+  if (error) return msg("dlg-msg2", errTxt(error));
+  await sb.auth.signOut({ scope: "local" });
+  S.pts = {}; store.set("pts", {}); $("mis").value = ""; pintar(); pintarSync();
+  msg("dlg-msg", "Tu cuenta y tus puntos se han borrado.", true);
  };
  sb.auth.onAuthStateChange((ev, session) => {
   const antes = usuario?.id;
