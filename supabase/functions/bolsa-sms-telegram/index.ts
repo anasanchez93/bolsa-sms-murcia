@@ -13,7 +13,7 @@ const ROM: Record<string, number> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, v
 const LUGARES: [RegExp, number][] = [
   [/arrixaca|murcia oeste|alcantarilla|mula\b|alhama|librilla/, 1],
   [/cartagena|santa lucia|santa maria del rosell|rosell|mazarron|la union|fuente alamo/, 2],
-  [/lorca|rafael mendez|aguilas|puerto lumbreras|totana/, 3],
+  [/lorca|rafael mendez|aguilas|puerto lumbreras|totana|aledo/, 3],
   [/noroeste|caravaca|cehegin|calasparra|moratalla|bullas/, 4],
   [/altiplano|yecla|jumilla/, 5],
   [/vega media|morales meseguer|molina|las torres de cotillas|archena|alguazas/, 6],
@@ -26,14 +26,14 @@ const LUGARES: [RegExp, number][] = [
 //   Categoría: Enfermería. / Puntos: 49 y pico / Área: 1 / Ámbito (AP, AE, SUAP, RA): AP
 //   Duración contrato: 9 al 10 / Hora de la llamada: 12:47 / Aceptado o rechazado: aceptado
 function campo(t: string, etiqueta: string) {
-  const m = t.match(new RegExp(`(?:^|\\n)\\s*[-•*]?\\s*${etiqueta}[^:\\n]*:\\s*([^\\n]*)`));
+  const m = t.match(new RegExp(`(?:^|\\n)\\s*[-•*]?\\s*${etiqueta}[a-z]*\\.?\\s*(?:\\([^)\\n]*\\))?(?:[^:\\n\\d]{0,25}:|\\s)\\s*([^\\n]*)`));
   return m ? m[1].trim().replace(/[.\s]+$/, "") : null;
 }
 const AMB_TXT = (v: string) => {
-  if (/\bsuap\b|urgencias? (de )?primaria/.test(v)) return "SUAP";
+  if (/\bsuap\b|urgencias? (de )?(atencion )?primaria|\bpac\b/.test(v)) return "SUAP";
   if (/salud mental|\bsm\b/.test(v)) return "SM";
-  if (/\bap\b|primaria|centro de salud/.test(v)) return "AP";
-  if (/\bae\b|hospital|especializada/.test(v)) return "AE";
+  if (/\bap\b|primaria|centro de salud|consultorio|\bcs\b/.test(v)) return "AP";
+  if (/\bae\b|hospital|especializada|\buci\b|urgencias|planta|pediatr|quirofano|neonat|reanim|paritorio|\bevo\b|consultas/.test(v)) return "AE";
   if (/\bra\b|resto|carm/.test(v)) return "RA";
   return null;
 };
@@ -50,16 +50,18 @@ function categoriaDe(t: string) {
 function parsePlantilla(t: string) {
   const vP = campo(t, "puntos?"), vA = campo(t, "area"), vAm = campo(t, "ambito");
   if (vP == null || (vA == null && vAm == null)) return null;
-  const mP = vP.match(/(\d{1,3}(?:[.,]\d+)?)/);
+  const mP = vP.match(/(\d{1,3}(?:\s*[.,'’´`]\s*\d{1,3})?)/);
   if (!mP) return null;
-  const puntos = parseFloat(mP[1].replace(",", "."));
+  let puntos = parseFloat(mP[1].replace(/\s/g, "").replace(/[.,'’´`]/, "."));
+  if (/^\D*\d{1,3}\s*y medio/.test(vP) && Number.isInteger(puntos)) puntos += 0.5;
   if (!(puntos > 0 && puntos < 400)) return null;
-  const aproximado = /pico|aprox|mas o menos|sobre|casi|alrededor|\?|~|algo/.test(vP);
+  const aproximado = /pico|con algo|y algo|aprox|mas o menos|\bsobre\b|casi|alrededor|y poco|\?|~/.test(vP);
   const areas = new Set<number>();
   if (vA) {
     for (const m of vA.matchAll(/\b(\d{1,2}|ix|viii|vii|vi|iv|v|iii|ii|i)\b/g)) { const n = /^\d/.test(m[1]) ? +m[1] : ROM[m[1]]; if (n >= 1 && n <= 9) areas.add(n); }
     if (!areas.size) for (const [re, n] of LUGARES) if (re.test(vA)) areas.add(n);
   }
+  if (!areas.size && vAm) for (const [re, n] of LUGARES) if (re.test(vAm)) areas.add(n);
   const ambito = vAm ? AMB_TXT(vAm) : null;
   const vC = campo(t, "categoria"), vD = campo(t, "duracion"), vH = campo(t, "hora"), vR = campo(t, "aceptad");
   const tipoTxt = (vD ?? "") + " " + (campo(t, "tipo") ?? "");
@@ -69,13 +71,13 @@ function parsePlantilla(t: string) {
     puntos, aproximado, areas: areas.size ? [...areas] : null, ambito, tipo,
     categoria: vC ? categoriaDe(vC) : null,
     duracion: vD || null, hora_llamada: vH?.match(/\d{1,2}[:.h]\d{2}/)?.[0]?.replace(/[.h]/, ":") ?? null,
-    aceptado: vR ? (/rechaz|no acept|renunc/.test(vR) ? false : /acept|\bsi\b/.test(vR) ? true : null) : null,
+    aceptado: vR ? (/rechaz|no acept|renunc|\bno\b/.test(vR) ? false : /acept|\bsi\b/.test(vR) ? true : null) : null,
   };
 }
 
 function parse(texto: string) {
   const t = norm(texto);
-  if (/puntos?\s*:/.test(t)) { const pl = parsePlantilla(t); if (pl) return pl; }
+  if (/(?:^|\n)\s*puntos?\b/.test(t)) { const pl = parsePlantilla(t); if (pl) return pl; }
   // Puntos: número con decimales (98,512 / 98.5) o seguido de "puntos/pts"
   const mP = t.match(/(\d{1,3}[.,]\d{1,3})\s*(?:puntos|pts|ptos|p\b)?/) ?? t.match(/(\d{1,3})\s*(?:puntos|pts|ptos)\b/);
   const puntos = mP ? parseFloat(mP[1].replace(",", ".")) : null;
