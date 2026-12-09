@@ -118,7 +118,7 @@ dialog h2{margin:0;font-size:22px}
 .big{display:inline-block;background:var(--crim2);color:light-dark(#fff,#141011);border-radius:12px;padding:2px 12px}
 .avisos{margin-top:14px;background:light-dark(#fff8e6,#2a2414);border:1px solid light-dark(#f0dca0,#4a3f1f);border-radius:14px;padding:14px 16px}
 .avisos[hidden]{display:none}
-.rech{margin-top:10px}.rech summary{cursor:pointer;font-weight:700;font-size:14px;min-height:32px}.rech li{opacity:.75}
+.rech{margin-top:6px}.rech ul{list-style:none;padding:0;display:grid;gap:10px}.rech summary{cursor:pointer;font-weight:700;font-size:14px;min-height:32px}.rech li{opacity:.75}
 .avisos h2{margin:0;font-size:17px}.avisos h2 span{white-space:nowrap;font-size:12px;font-weight:700;background:var(--gold);color:#1d1416;border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
 .nota-av{margin:4px 0 8px;font-size:13px;color:var(--muted)}
 .avisos ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
@@ -309,7 +309,8 @@ async function cargar() {
  try {
   const av = await rpc("bolsa_sms_avisos", { p_dias: 62 });
   S.avisos = av.filter((a) => !a.categoria || a.categoria === S.cat).map((a) => ({ ...a, dia: new Date(a.enviado_at).toLocaleDateString("sv-SE"),
-   ambitoN: a.ambito ? (AMB_COD[a.ambito] || a.ambito) : "", areasN: (a.areas || []).map((n) => "Área " + ROM[n]) }));
+   ambitoN: a.ambito ? (AMB_COD[a.ambito] || a.ambito) : "", areasN: (a.areas || []).map((n) => "Área " + ROM[n]) }))
+   .map((a) => ({ ...a, fechas: duracion(a.duracion, a.dia) }));
  } catch { S.avisos = []; }
  cruzar();
  pintarFiltros(); pintar();
@@ -324,6 +325,49 @@ function chips(el, titulo, items, sel, multi, onTap) {
 const toggle = (arr, v) => v === "*" ? [] : arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
 
 const enNoms = (f) => !S.noms.length || S.noms.includes(f.nombramiento);
+// Interpreta la duración que escribe la gente («9 al 10», «1/07-30/09», «del 16 al 31 de julio»…)
+// usando el mes y el año del mensaje cuando no los pone.
+const MES = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
+function duracion(txt, diaMsg) {
+  if (!txt) return null;
+  const t = txt.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const [y0, m0, d0] = diaMsg.split("-").map(Number);
+  // fracciones de jornada («1/3 sin fecha fin», «1/2 jornada») no son fechas
+  const limpio = t.replace(/\b1\/[2-5]\b(?!\s*[-–a]\s*\d)(?=\s*(jornada|sin|en|para|de|\(|$|fecha|\w))/g, " ");
+  const mesDe = (s) => { const k = Object.keys(MES).find((k) => s?.startsWith(k)); return k ? MES[k] : null; };
+  const fechas = [];
+  const MM = "(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*";
+  const re = new RegExp(`(?<!\\d)(\\d{1,2})(?!\\d)(?:\\s*\\/\\s*(\\d{1,2})(?:\\s*\\/\\s*(\\d{2,4}))?|\\s*(?:de\\s+)?(${MM})|(?=\\s*(?:al|a|-|–|y)\\s*\\d{1,2}\\s*(?:de\\s+)?(${MM})))?`, "g");
+  let m;
+  while ((m = re.exec(limpio)) && fechas.length < 2) {
+    const d = +m[1];
+    if (d < 1 || d > 31) continue;
+    const ctx = limpio.slice(Math.max(0, m.index - 6), m.index);
+    const resto = limpio.slice(m.index);
+    if (/(\d|h|:)\s*$/.test(ctx) || /^\d{1,2}\s*(h\b|horas|:|dias?\b|meses?\b|noches?\b|semanas?\b)/.test(resto) || /^\d{1,2}\s*a\s*\d{1,2}\s*(h\b|:|horas)/.test(resto)) continue;
+    const hasta = /hasta\s*(el\s*)?$/.test(limpio.slice(0, m.index));
+    let mes = m[2] ? +m[2] : m[4] ? mesDe(m[4]) : m[6] ? mesDe(m[6]) : null;
+    if (mes && (mes < 1 || mes > 12)) continue;
+    let anio = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null;
+    fechas.push({ d, mes, anio, hasta });
+  }
+  if (!fechas.length) return null;
+  // Rellenar mes/año que falten
+  const [a, b] = fechas;
+  if (b && b.mes && !a.mes) a.mes = b.d >= a.d ? b.mes : b.mes - 1 || 12;
+  if (!a.mes) a.mes = a.d < d0 - 3 ? (m0 % 12) + 1 : m0;
+  if (!a.anio) a.anio = a.mes < m0 - 6 ? y0 + 1 : a.mes > m0 + 6 ? y0 - 1 : y0;
+  if (b) {
+    if (!b.mes) b.mes = b.d >= a.d ? a.mes : (a.mes % 12) + 1;
+    if (!b.anio) b.anio = b.mes < a.mes ? a.anio + 1 : a.anio;
+  }
+  const iso = (f) => `${f.anio}-${String(f.mes).padStart(2, "0")}-${String(f.d).padStart(2, "0")}`;
+  if (a.hasta && !b) return { inicio: null, fin: iso(a) };
+  const inicio = iso(a), fin = b ? iso(b) : null;
+  if (fin && fin < inicio) return null;
+  return { inicio, fin };
+}
+
 // Un aviso del grupo es el mismo contrato que uno oficial si coincide el día (±1), el área, el ámbito y los puntos
 // (exactos si los dio con decimales; la parte entera si eran «y pico» o sin decimales)
 function cruzar() {
@@ -387,7 +431,7 @@ for (const b of document.querySelectorAll(".subvista")) b.onclick = () => { S.su
 for (const b of document.querySelectorAll(".vista")) b.onclick = () => { S.vista = b.dataset.vista; store.set("vista", S.vista); pintarFiltros(); pintar(); };
 const num = (area) => { const r = area.replace(/^Área\s+/i, "").trim(); const i = ROM.indexOf(r); return i > 0 ? i : null; };
 
-function sparkline(serie, mis) {
+function sparkline(serie, mis, palabra = "contratos") {
  if (serie.length < 2) return "";
  const ps = serie.map((c) => +c.puntos), lo = Math.min(...ps, mis ?? Infinity), hi = Math.max(...ps, mis ?? -Infinity), r = hi - lo || 1;
  const t0 = new Date(serie[0].fecha).getTime(), t1 = new Date(serie.at(-1).fecha).getTime(), tr = t1 - t0 || 1;
@@ -396,7 +440,7 @@ function sparkline(serie, mis) {
  const yMis = mis != null ? (30 - (mis - lo) / r * 28 - 1).toFixed(1) : null;
  return `<div class="spark"><svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Evolución de la puntuación asignada">
   ${yMis != null ? `<line x1="0" x2="100" y1="${yMis}" y2="${yMis}"/>` : ""}<polyline points="${serie.map((c) => pt(c).join(",")).join(" ")}"/></svg>
-  <span>${serie.length} contratos · mín ${fmt(Math.min(...ps), 1)} · máx ${fmt(Math.max(...ps), 1)}</span></div>`;
+  <span>${serie.length} ${palabra} · mín ${fmt(Math.min(...ps), 1)} · máx ${fmt(Math.max(...ps), 1)}</span></div>`;
 }
 
 function pintarDia() {
@@ -427,18 +471,32 @@ function pintarDia() {
    const n = b.dataset.sub === "grupo" ? avs.filter((a) => a.aceptado !== false).length : filas.length;
    b.querySelector("b")?.remove(); if (n) b.insertAdjacentHTML("beforeend", `<b>${n}</b>`);
  }
- $("avisos").hidden = !grupo; $("lista").hidden = grupo; document.querySelector(".barra").hidden = grupo;
- const filaAviso = (a) => {
+ const acept = avs.filter((a) => a.aceptado !== false).map((a) => ({ ...a, dif: mis == null ? null : mis - a.puntos })),
+       rech = avs.filter((a) => a.aceptado === false);
+ const ptsTxt = (a) => (a.aproximado ? "≈" : "") + Number(a.puntos).toLocaleString("es-ES", { maximumFractionDigits: 3 });
+ const periodoAv = (a) => a.fechas ? (a.fechas.inicio && a.fechas.fin ? `Del ${fecha(a.fechas.inicio)} al ${fecha(a.fechas.fin)}` : a.fechas.fin ? `Hasta el ${fecha(a.fechas.fin)}` : `El ${fecha(a.fechas.inicio)}`)
+   : a.duracion ? "Contrato: " + a.duracion : "";
+ const tituloAv = (a) => a.areas?.length ? (a.areas.length > 1 ? "Áreas " + a.areas.map((n) => ROM[n]).join(", ") : `Área ${ROM[a.areas[0]]} · ${AREAS[a.areas[0]] || ""}`) : "Área sin indicar";
+ // Serie de cada área+ámbito con las llamadas del grupo (para la gráfica)
+ const claveAv = (a) => [(a.areas || []).join(","), a.ambito].join("|"), seriesAv = {};
+ for (const a of [...S.avisos].filter((a) => a.aceptado !== false).sort((x, y) => x.enviado_at.localeCompare(y.enviado_at))) (seriesAv[claveAv(a)] ||= []).push({ fecha: a.dia, puntos: +a.puntos });
+ const tarjetaAv = (a) => {
+   const est = a.aceptado === false ? `<span class="estado neutro">Rechazado</span>` : a.dif == null ? `<span class="estado neutro">${ptsTxt(a)} pts</span>`
+     : a.dif >= 0 ? `<span class="estado dentro">Te habría tocado</span>` : `<span class="estado fuera">Faltan ${fmt(-a.dif, 2)}</span>`;
    const hora = a.hora_llamada || new Date(a.enviado_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-   const dif = mis == null ? null : mis - a.puntos;
-   const donde = [a.areas?.length ? (a.areas.length > 1 ? "Áreas " + a.areas.map((n) => ROM[n]).join(", ") : `Área ${ROM[a.areas[0]]} · ${AREAS[a.areas[0]] || ""}`) : "Área sin indicar",
-     a.ambitoN || "", a.tipo ? (TIPOS[a.tipo] || a.tipo) : "", a.duracion ? "contrato: " + a.duracion : ""].filter(Boolean).join(" · ");
-   const pts = (a.aproximado ? "≈" : "") + Number(a.puntos).toLocaleString("es-ES", { maximumFractionDigits: 3 });
-   return `<li><time>${esc(hora)}</time><span>${esc(donde)}</span><strong>${pts}</strong>${a.aceptado === false ? "" : dif == null ? "" : dif >= 0 ? '<em class="ok">te tocaría</em>' : `<em>faltan ${fmt(-dif, 2)}</em>`}</li>`; };
- const acept = avs.filter((a) => a.aceptado !== false), rech = avs.filter((a) => a.aceptado === false);
- $("avisos").innerHTML = avs.length ? `<h2>Llamadas contadas en el grupo <span>sin confirmar</span></h2><p class="nota-av">Llamadas que la gente cuenta en el grupo y que todavía no salen en el PDF oficial; cuando salen, pasan solas a «Oficiales». Puede tener errores y «≈» indica que la persona dio los puntos aproximados («y pico»); el dato oficial es el del PDF.</p>
-   ${acept.length ? `<ul>${acept.map(filaAviso).join("")}</ul>` : '<p class="nota-av">Ninguna llamada aceptada este día.</p>'}
-   ${rech.length ? `<details class="rech"><summary>Rechazados (${rech.length})</summary><p class="nota-av">Llamadas que la persona rechazó: el contrato pasó a la siguiente de la lista.</p><ul>${rech.map(filaAviso).join("")}</ul></details>` : ""}` : `<p class="nota-av">${S.dia === hoy ? "Hoy todavía nadie ha contado ninguna llamada en el grupo." : "Nadie contó llamadas en el grupo ese día"}${S.areas.length || S.ambs.length ? " con estos filtros" : ""}.</p>`;
+   return `<li class="item"><div><h3>${esc(tituloAv(a))}</h3><div class="sub"><strong>${esc(a.tipo ? (TIPOS[a.tipo] || a.tipo) : "Llamada contada en el grupo")}</strong>${a.ambitoN ? " · " + esc(a.ambitoN) : ""}</div></div>${est}
+    ${a.aceptado === false ? "" : sparkline(seriesAv[claveAv(a)] || [], mis, "llamadas")}
+    <div class="datos"><span>Puntos: <strong>${ptsTxt(a)}</strong></span>${periodoAv(a) ? `<span>${esc(periodoAv(a))}</span>` : ""}<span>Llamada a las ${esc(hora)}</span></div></li>`;
+ };
+ document.querySelector(".barra").hidden = false; $("lista").hidden = false;
+ $("avisos").hidden = !grupo;
+ if (grupo) {
+   acept.sort({ cerca: (a, b) => (a.dif == null ? b.puntos - a.puntos : b.dif - a.dif), area: (a, b) => (a.areas?.[0] ?? 99) - (b.areas?.[0] ?? 99), fecha: (a, b) => b.enviado_at.localeCompare(a.enviado_at) }[S.orden]);
+   $("cuenta").textContent = `${acept.length} ${acept.length === 1 ? "llamada" : "llamadas"}`;
+   $("avisos").innerHTML = `<p class="nota-av"><strong>Sin confirmar.</strong> Llamadas que la gente cuenta en el grupo y que todavía no salen en el PDF oficial; cuando salen, pasan solas a «Oficiales». «≈» indica puntos aproximados («y pico»).</p>`;
+   $("lista").innerHTML = (acept.length ? acept.map(tarjetaAv).join("") : `<li class="vacio">${S.dia === hoy ? "Hoy todavía nadie ha contado ninguna llamada en el grupo." : "Nadie contó llamadas en el grupo ese día"}${S.areas.length || S.ambs.length ? " con estos filtros" : ""}.</li>`)
+     + (rech.length ? `<li><details class="rech"><summary>Rechazados (${rech.length})</summary><p class="nota-av">Llamadas que la persona rechazó: el contrato pasó a la siguiente de la lista.</p><ul class="lista">${rech.map(tarjetaAv).join("")}</ul></details></li>` : "");
+ } else
  $("lista").innerHTML = filas.length ? filas.map((c) => {
   const titulo = c.areas.length > 1 ? `Áreas ${c.areas.map((n) => ROM[n]).join(", ")}` : `Área ${ROM[c.areas[0]]} · ${AREAS[c.areas[0]] || ""}`;
   const est = c.dif == null ? `<span class="estado neutro">${fmt(c.puntos)} pts</span>`
